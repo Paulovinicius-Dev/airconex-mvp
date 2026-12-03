@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import Locacao, LocacaoCilindro, StatusLocacao
 from app.schemas import (
+    DevolucaoEntrada,
     DiaVencimento,
     DuracaoMeses,
     ItemLocacaoSaida,
@@ -19,8 +20,8 @@ from app.schemas import (
     ParcelaSaida,
     PreviaParcela,
 )
-from app.security import DB, UsuarioAtual
-from app.services.locacao_service import ItemLocacao, NovaLocacao, registrar_locacao
+from app.security import DB, UsuarioAtual, verificar_senha
+from app.services.locacao_service import ItemLocacao, NovaLocacao, devolver_locacao, registrar_locacao
 from app.services.parcela_service import calcular_vencimentos, competencia_de, hoje_sp
 
 router = APIRouter(prefix="/locacoes", tags=["locações"])
@@ -112,4 +113,13 @@ def listar_locacoes(
 
 @router.get("/{locacao_id}", response_model=LocacaoSaida)
 def obter_locacao(locacao_id: uuid.UUID, _usuario: UsuarioAtual, db: DB) -> LocacaoSaida:
+    return para_saida(_carregar(db, locacao_id))
+
+
+@router.post("/{locacao_id}/devolucao", response_model=LocacaoSaida)
+def devolver(locacao_id: uuid.UUID, dados: DevolucaoEntrada, usuario: UsuarioAtual, db: DB) -> LocacaoSaida:
+    """RF06: exige que o usuário reconfirme a própria senha."""
+    if not verificar_senha(dados.senha, usuario.senha_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Senha incorreta. Confirme sua senha para devolver.")
+    devolver_locacao(db, locacao_id, hoje_sp())
     return para_saida(_carregar(db, locacao_id))
