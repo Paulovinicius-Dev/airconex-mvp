@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env fica na raiz do repositório (um nível acima de backend/)
@@ -24,6 +25,14 @@ class Settings(BaseSettings):
     # Bloqueio de login (RNF01)
     login_max_tentativas: int = 5
     login_janela_minutos: int = 15
+
+    @field_validator("database_url", "test_database_url")
+    @classmethod
+    def _usar_driver_psycopg(cls, valor: str | None) -> str | None:
+        """Railway/Heroku entregam postgres:// ou postgresql://; o SQLAlchemy precisa do driver psycopg 3."""
+        if valor and valor.startswith(("postgres://", "postgresql://")):
+            return "postgresql+psycopg://" + valor.split("://", 1)[1]
+        return valor
 
 
 @lru_cache
