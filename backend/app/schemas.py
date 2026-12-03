@@ -16,7 +16,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.models import Perfil, StatusCilindro
+from app.models import Perfil, StatusCilindro, StatusLocacao, StatusParcela
 
 Nome = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 Senha = Annotated[str, Field(min_length=1, max_length=72)]
@@ -142,6 +142,9 @@ class CilindroSaida(Saida):
     data_teste_hidrostatico: date
     validade_teste: date
     status: StatusCilindro
+    # RF03: calculados na consulta (o front mostra "⛔ Indisponível")
+    disponivel: bool = True
+    motivo_indisponivel: str | None = None
 
 
 class LoteEntrada(BaseModel):
@@ -163,3 +166,63 @@ class LoteSaida(Saida):
     fabricante: str
     data_envase: date
     data_validade: date
+
+
+# ---------- locações e parcelas ----------
+
+Dinheiro = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+DiaVencimento = Annotated[int, Field(ge=1, le=31)]
+DuracaoMeses = Annotated[int, Field(ge=1, le=60)]
+
+
+class ItemLocacaoEntrada(BaseModel):
+    cilindro_id: uuid.UUID
+    lote_id: uuid.UUID
+
+
+class LocacaoEntrada(BaseModel):
+    cliente_id: uuid.UUID
+    valor_mensal: Dinheiro
+    dia_vencimento: DiaVencimento
+    duracao_meses: DuracaoMeses
+    data_inicio: date | None = None  # padrão: hoje (America/Sao_Paulo)
+    itens: Annotated[list[ItemLocacaoEntrada], Field(min_length=1, max_length=10)]
+
+
+class ParcelaSaida(Saida):
+    id: uuid.UUID
+    competencia: date
+    vencimento: date
+    valor: Decimal
+    status: StatusParcela
+    data_pagamento: date | None
+
+
+class ItemLocacaoSaida(BaseModel):
+    cilindro_id: uuid.UUID
+    numero_serie: str
+    lote_id: uuid.UUID
+    numero_lote: str
+    data_saida: date
+    data_retorno: date | None
+
+
+class LocacaoSaida(BaseModel):
+    id: uuid.UUID
+    cliente_id: uuid.UUID
+    cliente_nome: str
+    valor_mensal: Decimal
+    dia_vencimento: int
+    data_inicio: date
+    data_fim: date | None
+    status: StatusLocacao
+    criado_em: datetime
+    cilindros: list[ItemLocacaoSaida]
+    parcelas: list[ParcelaSaida]
+
+
+class PreviaParcela(BaseModel):
+    numero: int
+    competencia: date
+    vencimento: date
+    valor: Decimal

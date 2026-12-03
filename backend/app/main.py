@@ -12,8 +12,9 @@ from fastapi.responses import JSONResponse
 from app import models  # noqa: F401  (registra os modelos no metadata)
 from app.config import get_settings
 from app.db import Base, engine
-from app.routers import auth, cilindros, clientes
+from app.routers import auth, cilindros, clientes, locacoes
 from app.security import mascarar
+from app.services import ErroNegocio
 
 logger = logging.getLogger("airconex")
 
@@ -55,6 +56,11 @@ async def erro_validacao(_request: Request, exc: RequestValidationError) -> JSON
     return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={"detail": erros})
 
 
+@app.exception_handler(ErroNegocio)
+async def erro_negocio(_request: Request, exc: ErroNegocio) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.mensagem})
+
+
 @app.exception_handler(Exception)
 async def erro_inesperado(request: Request, exc: Exception) -> JSONResponse:
     detalhe = "".join(traceback.format_exception(exc))
@@ -72,3 +78,4 @@ app.include_router(auth.router)
 app.include_router(clientes.router)
 app.include_router(cilindros.router)
 app.include_router(cilindros.router_lotes)
+app.include_router(locacoes.router)
