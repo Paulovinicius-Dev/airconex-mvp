@@ -21,3 +21,10 @@ def test_get_db_entrega_e_fecha_a_sessao():
     sessao = next(gerador)
     assert isinstance(sessao, Session)
     gerador.close()  # dispara o finally (sessao.close())
+
+
+def test_url_do_railway_ganha_driver_psycopg():
+    for url in ("postgres://u:s@host:5432/db", "postgresql://u:s@host:5432/db"):
+        assert Settings(database_url=url).database_url == "postgresql+psycopg://u:s@host:5432/db"
+    ja_certa = "postgresql+psycopg://u:s@host:5432/db"
+    assert Settings(database_url=ja_certa).database_url == ja_certa
