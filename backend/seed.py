@@ -16,13 +16,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from pydantic_settings import BaseSettings
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import Base, SessionLocal, engine
-from app.models import Cilindro, Cliente, LoteGas, Perfil, StatusParcela, Usuario
-from app.security import hash_senha
+from app.models import Cilindro, Cliente, LoteGas, Perfil, StatusParcela, TentativaLogin, Usuario
+from app.security import hash_senha, verificar_senha
 from app.services.locacao_service import ItemLocacao, NovaLocacao, registrar_locacao
 from app.services.parcela_service import dar_baixa, hoje_sp
 
@@ -46,6 +46,11 @@ class SeedSettings(BaseSettings):
 
 
 def garantir_usuario(db: Session, nome: str, email: str, senha: str, perfil: Perfil) -> Usuario:
+    """Cria o usuário demo ou, se ele já existe, alinha a senha com a variável de ambiente.
+
+    Assim, trocar SEED_*_SENHA no painel e refazer o deploy passa a valer, e o bloqueio
+    de login desse e-mail (tentativas erradas com a senha antiga) é liberado.
+    """
     email = email.lower()
     usuario = db.scalar(select(Usuario).where(Usuario.email == email))
     if usuario is None:
@@ -53,6 +58,12 @@ def garantir_usuario(db: Session, nome: str, email: str, senha: str, perfil: Per
         db.add(usuario)
         db.flush()
         print(f"Usuário criado: {email} ({perfil.value})")
+    elif not verificar_senha(senha, usuario.senha_hash):
+        usuario.senha_hash = hash_senha(senha)
+        usuario.ativo = True
+        db.execute(delete(TentativaLogin).where(TentativaLogin.email == email))
+        db.flush()
+        print(f"Senha do usuário demo sincronizada com o ambiente e bloqueio liberado: {email}")
     return usuario
 
 

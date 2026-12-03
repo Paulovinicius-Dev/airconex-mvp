@@ -3,7 +3,8 @@
 from sqlalchemy import func, select
 
 import seed
-from app.models import Cilindro, Cliente, Locacao, Parcela, Perfil, StatusCilindro, StatusParcela
+from app.models import Cilindro, Cliente, Locacao, Parcela, Perfil, StatusCilindro, StatusParcela, TentativaLogin
+from app.security import verificar_senha
 
 
 def _parcelas_de(db, nome):
@@ -41,3 +42,39 @@ def test_senhas_demo_nao_tem_valor_padrao_no_codigo():
     campos = seed.SeedSettings.model_fields
     assert campos["seed_admin_senha"].is_required()
     assert campos["seed_operador_senha"].is_required()
+
+
+def test_seed_sincroniza_senha_do_usuario_demo_e_libera_bloqueio(db, client):
+    seed.garantir_usuario(db, "Ana", "demo@exemplo.com", "SenhaAntiga@1", Perfil.ADMIN)
+    db.add_all([TentativaLogin(email="demo@exemplo.com") for _ in range(5)])
+    db.commit()
+    assert client.post("/auth/login", json={"email": "demo@exemplo.com", "senha": "SenhaNova@2"}).status_code == 429
+
+    usuario = seed.garantir_usuario(db, "Ana", "demo@exemplo.com", "SenhaNova@2", Perfil.ADMIN)
+    db.commit()
+    assert verificar_senha("SenhaNova@2", usuario.senha_hash)
+    assert client.post("/auth/login", json={"email": "demo@exemplo.com", "senha": "SenhaNova@2"}).status_code == 200
+
+
+def test_seed_nao_mexe_no_usuario_se_a_senha_ja_confere(db):
+    criado = seed.garantir_usuario(db, "Ana", "demo2@exemplo.com", "Mesma@123", Perfil.ADMIN)
+    db.commit()
+    hash_original = criado.senha_hash
+    seed.garantir_usuario(db, "Ana", "demo2@exemplo.com", "Mesma@123", Perfil.ADMIN)
+    assert criado.senha_hash == hash_original
+
+
+def test_seed_altera_somente_os_usuarios_de_seed_admin_e_seed_operador(db, criar_usuario):
+    outro = criar_usuario(email="outra.pessoa@exemplo.com", perfil=Perfil.OPERADOR)
+    hash_outro = outro.senha_hash
+    db.add_all([TentativaLogin(email="outra.pessoa@exemplo.com") for _ in range(5)])
+    db.commit()
+    cfg = seed.SeedSettings(seed_admin_email="admin.demo@exemplo.com", seed_admin_senha="Admin@Demo1",
+                            seed_operador_email="op.demo@exemplo.com", seed_operador_senha="Op@Demo123")
+    seed.popular(db, cfg)
+    db.commit()
+    db.refresh(outro)
+    assert outro.senha_hash == hash_outro
+    restantes = db.scalar(select(func.count()).select_from(TentativaLogin)
+                          .where(TentativaLogin.email == "outra.pessoa@exemplo.com"))
+    assert restantes == 5
