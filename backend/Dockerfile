@@ -15,5 +15,7 @@ COPY backend/seed.py .
 RUN useradd --create-home appuser && chown -R appuser /app
 USER appuser
 
+# A cada inicialização: roda o seed (idempotente; cria o esquema, os dados fictícios e
+# alinha os usuários demo com as variáveis SEED_*) e só então sobe a API.
 # O Railway define $PORT; localmente usa 8000.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "python seed.py && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
