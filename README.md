@@ -119,6 +119,31 @@ pytest --cov=app --cov-report=term-missing --cov-fail-under=80
 
 Front-end: `cd frontend && npm run lint && npm run build`.
 
+## Funcionalidades
+
+| Requisito | Rota / tela |
+| --- | --- |
+| RF01 Cadastrar cliente (CPF validado e único) | `POST /clientes`, `GET /clientes?busca=` |
+| RF02 Registrar locação e gerar parcelas | `POST /locacoes`, `GET /locacoes/previa` · tela **Nova locação** |
+| RF03 Bloquear cilindro vencido/indisponível | `422` em `POST /locacoes` · "⛔ Indisponível" na tela |
+| RF04 Listar parcelas por situação | `GET /parcelas?filtro=todas\|atrasadas\|a_vencer\|pagas` · tela **Contas a Receber** |
+| RF05 Dar baixa | `POST /parcelas/{id}/baixa` · botão "Dar baixa" com confirmação |
+| RF06 Devolver locação (reconfirma a senha) | `POST /locacoes/{id}/devolucao` |
+| RNF01 Autenticação e perfis | `POST /auth/login`, `GET /auth/me`, `POST /auth/usuarios` (admin) |
+
+Somente `/auth/login` dispensa token na API de negócio; `/health` e `/docs` são públicos e não expõem dados.
+Cadastro de usuário, cilindro (`POST /cilindros`) e lote (`POST /lotes`) é exclusivo do perfil admin.
+
+## Acessibilidade (RNF04)
+
+- Fonte base de 16px (respeita o zoom do navegador) e cores com contraste AA.
+- Situações com **texto + ícone + cor** (ex.: "⚠ Atrasada há 5 dias", "✓ Paga").
+- Todo campo tem `<label>` associado; erros ficam ligados ao campo (`aria-describedby`) e são
+  anunciados por `aria-live`.
+- Foco visível de 3px, botões e alvos com no mínimo 44px, link "Pular para o conteúdo".
+- Uso completo por teclado: abas com setas/Home/End (padrão WAI-ARIA) e janela de confirmação com
+  `<dialog>` nativo (foco preso dentro da janela, Esc fecha).
+
 ## Integração contínua
 
 O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda em todo push e pull
