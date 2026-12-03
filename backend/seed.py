@@ -2,6 +2,14 @@
 
 Uso:  python seed.py
 Todos os dados criados são FICTÍCIOS. Rodar de novo não duplica registros.
+As senhas dos usuários demo NÃO ficam no código: vêm do .env / variáveis de ambiente.
+
+Cenário criado (datas relativas ao dia em que o seed roda):
+- 4 clientes: Maria Fictícia, João Exemplo, Carlos Modelo e Lúcia Demonstração;
+- Maria: locação antiga com as parcelas já vencidas PAGAS;
+- João: locação começando hoje (só parcelas a vencer);
+- Carlos e Lúcia: parcela do mês anterior PENDENTE (atrasada);
+- 7 cilindros: 4 com clientes, 2 disponíveis e 1 com teste hidrostático vencido.
 """
 
 from datetime import date, timedelta
@@ -13,17 +21,17 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import Base, SessionLocal, engine
-from app.models import Cilindro, Cliente, LoteGas, Perfil, StatusCilindro, Usuario
+from app.models import Cilindro, Cliente, LoteGas, Perfil, StatusParcela, Usuario
 from app.security import hash_senha
 from app.services.locacao_service import ItemLocacao, NovaLocacao, registrar_locacao
-from app.services.parcela_service import hoje_sp
+from app.services.parcela_service import dar_baixa, hoje_sp
 
 # CPFs de teste amplamente usados em exemplos (dígitos verificadores válidos); dados fictícios.
 CLIENTES_FICTICIOS = [
-    ("Maria Fictícia da Silva", "52998224725", "+5561990000001", "SQN 000 Bloco Z Apto 101, Brasília-DF"),
-    ("João Exemplo Souza", "11144477735", "+5561990000002", "Rua Imaginária 12, Taguatinga-DF"),
-    ("Ana Teste Oliveira", "39053344705", "+5561990000003", "Quadra Fictícia 7 Casa 3, Ceilândia-DF"),
-    ("Carlos Demo Pereira", "15350946056", "+5561990000004", "Avenida Inventada 500, Águas Claras-DF"),
+    ("Maria Fictícia", "52998224725", "+5561990000001", "SQN 000 Bloco Z Apto 101, Brasília-DF"),
+    ("João Exemplo", "11144477735", "+5561990000002", "Rua Imaginária 12, Taguatinga-DF"),
+    ("Carlos Modelo", "15350946056", "+5561990000003", "Avenida Inventada 500, Águas Claras-DF"),
+    ("Lúcia Demonstração", "39053344705", "+5561990000004", "Quadra Fictícia 7 Casa 3, Ceilândia-DF"),
 ]
 
 
@@ -32,9 +40,9 @@ class SeedSettings(BaseSettings):
 
     seed_admin_nome: str = "Ana Demonstração"
     seed_admin_email: str
-    seed_admin_senha: str
+    seed_admin_senha: str  # obrigatório, sem valor padrão
     seed_operador_email: str
-    seed_operador_senha: str
+    seed_operador_senha: str  # obrigatório, sem valor padrão
 
 
 def garantir_usuario(db: Session, nome: str, email: str, senha: str, perfil: Perfil) -> Usuario:
@@ -48,37 +56,54 @@ def garantir_usuario(db: Session, nome: str, email: str, senha: str, perfil: Per
     return usuario
 
 
+def _primeiro_dia_do_mes_anterior(hoje: date) -> date:
+    return (hoje.replace(day=1) - timedelta(days=1)).replace(day=1)
+
+
+def _cilindro(serie: str, hoje: date, validade: date) -> Cilindro:
+    return Cilindro(numero_serie=serie, capacidade_m3=Decimal("1.00"),
+                    data_teste_hidrostatico=validade - timedelta(days=5 * 365), validade_teste=validade)
+
+
 def popular_dominio(db: Session, admin: Usuario, hoje: date) -> None:
     if db.scalar(select(func.count()).select_from(Cliente)):
         print("Dados de exemplo já existem; nada a fazer.")
         return
 
-    clientes = [Cliente(nome=n, cpf=c, telefone=t, endereco_entrega=e) for n, c, t, e in CLIENTES_FICTICIOS]
-    cilindros = [
-        Cilindro(numero_serie=f"CIL-FIC-{i:04d}", capacidade_m3=Decimal("1.00"),
-                 data_teste_hidrostatico=hoje - timedelta(days=365), validade_teste=hoje + timedelta(days=4 * 365))
-        for i in range(1, 6)
+    maria, joao, carlos, lucia = clientes = [
+        Cliente(nome=n, cpf=c, telefone=t, endereco_entrega=e) for n, c, t, e in CLIENTES_FICTICIOS
     ]
-    cilindros.append(Cilindro(numero_serie="CIL-FIC-0099", capacidade_m3=Decimal("1.00"),
-                              data_teste_hidrostatico=hoje - timedelta(days=5 * 365 + 30),
-                              validade_teste=hoje - timedelta(days=30)))  # teste vencido (RF03)
-    cilindros.append(Cilindro(numero_serie="CIL-FIC-0098", capacidade_m3=Decimal("0.50"),
-                              data_teste_hidrostatico=hoje - timedelta(days=100),
-                              validade_teste=hoje + timedelta(days=1700), status=StatusCilindro.MANUTENCAO))
+    em_dia = hoje + timedelta(days=4 * 365)
+    cilindros = [_cilindro(f"CIL-FIC-{i:04d}", hoje, em_dia) for i in range(1, 7)]  # 4 locados + 2 livres
+    vencido = _cilindro("CIL-FIC-0099", hoje, hoje - timedelta(days=30))  # RF03: teste vencido
     lote = LoteGas(numero_lote="L-FIC-2026-01", fabricante="Gases Fictícios Ltda",
                    data_envase=hoje - timedelta(days=60), data_validade=hoje + timedelta(days=670))
-    db.add_all([*clientes, *cilindros, lote])
+    db.add_all([*clientes, *cilindros, vencido, lote])
     db.commit()
 
-    # Uma locação antiga (com parcelas atrasadas) e uma recente.
-    for cliente, cilindro, inicio, dia in [
-        (clientes[0], cilindros[0], hoje - timedelta(days=75), 10),
-        (clientes[1], cilindros[1], hoje - timedelta(days=5), hoje.day),
-    ]:
-        nova = NovaLocacao(cliente_id=cliente.id, valor_mensal=Decimal("280.00"), dia_vencimento=dia,
+    mes_anterior = _primeiro_dia_do_mes_anterior(hoje)
+    planos = [
+        # cliente, cilindro, início, dia de vencimento, valor
+        (maria, cilindros[0], hoje - timedelta(days=85), 10, "280.00"),
+        (joao, cilindros[1], hoje, hoje.day, "280.00"),
+        (carlos, cilindros[2], mes_anterior, 15, "250.00"),  # vence dia 15 do mês anterior -> atrasada
+        (lucia, cilindros[3], mes_anterior, 20, "300.00"),   # vence dia 20 do mês anterior -> atrasada
+    ]
+    locacoes = {}
+    for cliente, cilindro, inicio, dia, valor in planos:
+        nova = NovaLocacao(cliente_id=cliente.id, valor_mensal=Decimal(valor), dia_vencimento=dia,
                            data_inicio=inicio, duracao_meses=6, itens=[ItemLocacao(cilindro.id, lote.id)])
-        registrar_locacao(db, nova, admin, hoje)
-    print(f"Criados {len(clientes)} clientes, {len(cilindros)} cilindros, 1 lote e 2 locações (fictícios).")
+        locacoes[cliente.nome] = registrar_locacao(db, nova, admin, hoje)
+
+    # Maria pagou em dia tudo o que já venceu (RF05).
+    pagas = 0
+    for parcela in locacoes[maria.nome].parcelas:
+        if parcela.status == StatusParcela.PENDENTE and parcela.vencimento < hoje:
+            dar_baixa(db, parcela.id, admin, hoje, data_pagamento=parcela.vencimento)
+            pagas += 1
+
+    print(f"Criados {len(clientes)} clientes, {len(cilindros) + 1} cilindros (2 disponíveis, 1 vencido), "
+          f"1 lote, 4 locações e {pagas} parcela(s) paga(s) — tudo fictício.")
 
 
 def popular(db: Session, cfg: SeedSettings) -> None:
