@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_ENV_FILE, env_file_encoding="utf-8", extra="ignore")
 
     database_url: str = "postgresql+psycopg://airconex:airconex@localhost:5432/airconex"
+    test_database_url: str | None = None
     jwt_secret: str = "dev-apenas-local-troque-no-env"
     jwt_algorithm: str = "HS256"
     jwt_expires_hours: int = 8
