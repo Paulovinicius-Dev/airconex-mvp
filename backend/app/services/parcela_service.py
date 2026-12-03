@@ -7,12 +7,12 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import get_settings
-from app.models import Cilindro, Locacao, Parcela, StatusCilindro, StatusParcela, Usuario
-from app.services import ErroNegocio
+from app.models import Cilindro, Cliente, Locacao, Parcela, StatusCilindro, StatusParcela, Usuario
+from app.services import ErroNegocio, escapar_like
 
 
 def hoje_sp(agora: datetime | None = None) -> date:
@@ -77,8 +77,21 @@ def dias_atraso(vencimento: date, hoje: date, status: StatusParcela = StatusParc
     return max(0, (hoje - vencimento).days)
 
 
-def listar_parcelas(db: Session, filtro: FiltroParcela, hoje: date, limite: int = 200) -> list[Parcela]:
-    consulta = select(Parcela).options(joinedload(Parcela.locacao).joinedload(Locacao.cliente))
+class OrdemParcela(str, enum.Enum):
+    VENCIMENTO = "vencimento"  # padrão de cada aba
+    ATRASO = "atraso"          # maior atraso primeiro (Rodada 1 da validação)
+
+
+def listar_parcelas(db: Session, filtro: FiltroParcela, hoje: date, limite: int = 200,
+                    busca: str | None = None, ordem: OrdemParcela = OrdemParcela.VENCIMENTO) -> list[Parcela]:
+    consulta = (
+        select(Parcela)
+        .join(Parcela.locacao)
+        .join(Locacao.cliente)
+        .options(joinedload(Parcela.locacao).joinedload(Locacao.cliente))
+    )
+    if busca and busca.strip():
+        consulta = consulta.where(Cliente.nome.ilike(f"%{escapar_like(busca.strip())}%", escape="\\"))
     pendente = Parcela.status == StatusParcela.PENDENTE
     if filtro == FiltroParcela.ATRASADAS:
         consulta = consulta.where(pendente, Parcela.vencimento < hoje)
@@ -86,8 +99,15 @@ def listar_parcelas(db: Session, filtro: FiltroParcela, hoje: date, limite: int 
         consulta = consulta.where(pendente, Parcela.vencimento >= hoje)
     elif filtro == FiltroParcela.PAGAS:
         consulta = consulta.where(Parcela.status == StatusParcela.PAGA)
-    ordem = Parcela.data_pagamento.desc() if filtro == FiltroParcela.PAGAS else Parcela.vencimento
-    return list(db.scalars(consulta.order_by(ordem, Parcela.id).limit(limite)))
+    if ordem == OrdemParcela.ATRASO:
+        # atrasadas primeiro; entre elas, a de vencimento mais antigo (= maior atraso)
+        atrasada = case((pendente & (Parcela.vencimento < hoje), 0), else_=1)
+        criterios = (atrasada, Parcela.vencimento)
+    elif filtro == FiltroParcela.PAGAS:
+        criterios = (Parcela.data_pagamento.desc(),)
+    else:
+        criterios = (Parcela.vencimento,)
+    return list(db.scalars(consulta.order_by(*criterios, Parcela.id).limit(limite)))
 
 
 def resumo_painel(db: Session, hoje: date) -> dict:

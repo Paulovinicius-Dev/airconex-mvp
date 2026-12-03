@@ -14,6 +14,7 @@ const ABAS = [
 ] as const;
 
 type Aba = (typeof ABAS)[number]["id"];
+type Ordem = "atraso" | "vencimento";
 
 interface Props {
   abaInicial?: string | null;
@@ -26,22 +27,33 @@ export function ContasReceber({ abaInicial, sucessoInicial }: Props) {
   const [erro, setErro] = useState("");
   const [sucesso, setSucesso] = useState(sucessoInicial === "locacao" ? "Locação registrada" : "");
   const [paraBaixa, setParaBaixa] = useState<Parcela | null>(null);
+  const [busca, setBusca] = useState("");
+  const [buscaAplicada, setBuscaAplicada] = useState("");
+  const [ordem, setOrdem] = useState<Ordem>("atraso");
   const [salvando, setSalvando] = useState(false);
   const abasRef = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const carregar = useCallback(async (filtro: Aba) => {
+  const carregar = useCallback(async () => {
     setErro("");
+    const params = new URLSearchParams({ filtro: aba, ordem });
+    if (buscaAplicada) params.set("busca", buscaAplicada);
     try {
-      setParcelas(await api<Parcela[]>(`/parcelas?filtro=${filtro}`));
+      setParcelas(await api<Parcela[]>(`/parcelas?${params}`));
     } catch (e) {
       setErro((e as Error).message);
     }
-  }, []);
+  }, [aba, ordem, buscaAplicada]);
 
   useEffect(() => {
     setParcelas(null);
-    carregar(aba);
-  }, [aba, carregar]);
+    carregar();
+  }, [carregar]);
+
+  // A busca é aplicada 300 ms depois que a pessoa para de digitar.
+  useEffect(() => {
+    const id = setTimeout(() => setBuscaAplicada(busca.trim()), 300);
+    return () => clearTimeout(id);
+  }, [busca]);
 
   // Padrão WAI-ARIA de abas: setas, Home e End mudam de aba.
   function teclaNasAbas(e: KeyboardEvent<HTMLDivElement>) {
@@ -63,9 +75,11 @@ export function ContasReceber({ abaInicial, sucessoInicial }: Props) {
     setErro("");
     try {
       await api(`/parcelas/${paraBaixa.id}/baixa`, { method: "POST" });
-      setSucesso(`Baixa registrada: ${paraBaixa.cliente_nome}, vencimento ${formatarData(paraBaixa.vencimento)}`);
+      setSucesso(
+        `Baixa de pagamento registrada: ${paraBaixa.cliente_nome}, vencimento ${formatarData(paraBaixa.vencimento)}`,
+      );
       setParaBaixa(null);
-      await carregar(aba);
+      await carregar();
     } catch (e) {
       setErro((e as Error).message);
       setParaBaixa(null);
@@ -79,6 +93,34 @@ export function ContasReceber({ abaInicial, sucessoInicial }: Props) {
       <h1>Contas a Receber</h1>
       <Aviso tipo="sucesso">{sucesso}</Aviso>
       <Aviso tipo="erro">{erro}</Aviso>
+
+      <div className="barra-filtros">
+        <div className="campo">
+          <label htmlFor="busca-cliente">Buscar cliente</label>
+          <input
+            id="busca-cliente"
+            type="search"
+            maxLength={100}
+            placeholder="Digite o nome, ex.: Carlos"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            aria-describedby="resultado-busca"
+          />
+        </div>
+        <div className="campo">
+          <label htmlFor="ordem">Ordenar por</label>
+          <select id="ordem" value={ordem} onChange={(e) => setOrdem(e.target.value as Ordem)}>
+            <option value="atraso">Maior atraso primeiro</option>
+            <option value="vencimento">Data de vencimento</option>
+          </select>
+        </div>
+      </div>
+      <p id="resultado-busca" className="texto-suave" aria-live="polite">
+        {parcelas === null
+          ? ""
+          : `${parcelas.length} ${parcelas.length === 1 ? "parcela encontrada" : "parcelas encontradas"}` +
+            (buscaAplicada ? ` para “${buscaAplicada}”` : "")}
+      </p>
 
       <div role="tablist" aria-label="Filtrar parcelas" className="abas" onKeyDown={teclaNasAbas}>
         {ABAS.map((a, i) => (
@@ -119,7 +161,7 @@ export function ContasReceber({ abaInicial, sucessoInicial }: Props) {
             </thead>
             <tbody>
               {parcelas.length === 0 && (
-                <tr><td colSpan={6}>Nenhuma parcela nesta aba.</td></tr>
+                <tr><td colSpan={6}>{buscaAplicada ? "Nenhuma parcela encontrada para esta busca." : "Nenhuma parcela nesta aba."}</td></tr>
               )}
               {parcelas.map((p) => (
                 <tr key={p.id}>
@@ -134,9 +176,9 @@ export function ContasReceber({ abaInicial, sucessoInicial }: Props) {
                         type="button"
                         className="botao botao-pequeno"
                         onClick={() => setParaBaixa(p)}
-                        aria-label={`Dar baixa na parcela de ${p.cliente_nome} com vencimento em ${formatarData(p.vencimento)}`}
+                        aria-label={`Baixa de pagamento da parcela de ${p.cliente_nome} com vencimento em ${formatarData(p.vencimento)}`}
                       >
-                        Dar baixa
+                        Baixa de pagamento
                       </button>
                     ) : p.status === "paga" ? (
                       <span className="texto-suave">Paga em {formatarData(p.data_pagamento)}</span>
@@ -153,8 +195,8 @@ export function ContasReceber({ abaInicial, sucessoInicial }: Props) {
 
       <DialogoConfirmacao
         aberto={paraBaixa !== null}
-        titulo="Confirmar baixa"
-        rotuloConfirmar="Confirmar baixa"
+        titulo="Confirmar baixa de pagamento"
+        rotuloConfirmar="Confirmar baixa de pagamento"
         ocupado={salvando}
         aoConfirmar={confirmarBaixa}
         aoCancelar={() => setParaBaixa(null)}

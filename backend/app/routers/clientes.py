@@ -10,13 +10,9 @@ from sqlalchemy.exc import IntegrityError
 from app.models import Cliente
 from app.schemas import ClienteEntrada, ClienteSaida, somente_digitos
 from app.security import DB, UsuarioAtual
+from app.services import escapar_like
 
 router = APIRouter(prefix="/clientes", tags=["clientes"])
-
-
-def _escapar_like(texto: str) -> str:
-    r"""Trata %, _ e \ como caracteres comuns na busca (sem curingas injetados)."""
-    return texto.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
 
 
 @router.post("", response_model=ClienteSaida, status_code=status.HTTP_201_CREATED)
@@ -41,7 +37,7 @@ def listar_clientes(
 ) -> list[Cliente]:
     consulta = select(Cliente).where(Cliente.ativo.is_(True))
     if busca and busca.strip():
-        termo = f"%{_escapar_like(busca.strip())}%"
+        termo = f"%{escapar_like(busca.strip())}%"
         filtros = [Cliente.nome.ilike(termo, escape="\\")]
         digitos = somente_digitos(busca)
         if digitos:

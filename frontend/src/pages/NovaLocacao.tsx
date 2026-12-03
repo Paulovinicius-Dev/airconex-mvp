@@ -130,6 +130,22 @@ export function NovaLocacao({ irPara }: { irPara: (rota: string) => void }) {
     }
   }
 
+  // Disponíveis primeiro, indisponíveis no final (Rodada 1 da validação).
+  const cilindrosOrdenados = [...cilindros].sort((a, b) => Number(b.disponivel) - Number(a.disponivel));
+  const contratoOk = Boolean(normalizarValor(valor) && inteiroEntre(dia, 1, 31) && inteiroEntre(duracao, 1, 60) && loteId);
+  const etapas = [
+    { id: "etapa-cliente", rotulo: "Cliente", ok: cliente !== null },
+    { id: "etapa-contrato", rotulo: "Contrato", ok: contratoOk },
+    { id: "etapa-cilindro", rotulo: "Cilindro", ok: selecionados.length > 0 },
+    { id: "etapa-conferir", rotulo: "Conferir", ok: cliente !== null && contratoOk && selecionados.length > 0 },
+  ];
+
+  function irParaEtapa(id: string) {
+    const secao = document.getElementById(id);
+    secao?.scrollIntoView({ block: "start" });
+    (secao?.querySelector("input:not([disabled]), select") as HTMLElement | null)?.focus();
+  }
+
   const descricao = (campo: keyof Erros) => (erros[campo] ? `erro-${campo}` : undefined);
 
   /** Atualiza o campo e apaga o erro dele (o usuário já está corrigindo). */
@@ -148,12 +164,27 @@ export function NovaLocacao({ irPara }: { irPara: (rota: string) => void }) {
 
   return (
     <>
-      <h1>Nova locação</h1>
+      <h1>Nova locação (contrato)</h1>
+      <nav aria-label="Etapas da nova locação">
+        <ol className="etapas">
+          {etapas.map((etapa, i) => (
+            <li key={etapa.id}>
+              <button type="button" className={etapa.ok ? "etapa etapa-ok" : "etapa"} onClick={() => irParaEtapa(etapa.id)}>
+                <span className="etapa-numero" aria-hidden="true">{etapa.ok ? "✓" : i + 1}</span>
+                <span>
+                  {i + 1}. {etapa.rotulo}
+                  <span className="sr-only">{etapa.ok ? " — concluída" : " — pendente"}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
       <form onSubmit={salvar} noValidate className="formulario">
         <Aviso tipo="erro">{erroGeral}</Aviso>
 
-        <fieldset className="cartao">
-          <legend>Cliente</legend>
+        <fieldset className="cartao" id="etapa-cliente">
+          <legend>1. Cliente</legend>
           <div className="campo">
             <label htmlFor="campo-cliente">Buscar por nome ou CPF</label>
             <div className="linha-busca">
@@ -190,8 +221,8 @@ export function NovaLocacao({ irPara }: { irPara: (rota: string) => void }) {
           )}
         </fieldset>
 
-        <fieldset className="cartao grade">
-          <legend>Condições</legend>
+        <fieldset className="cartao grade" id="etapa-contrato">
+          <legend>2. Contrato</legend>
           <div className="campo">
             <label htmlFor="campo-valor">Valor mensal (R$)</label>
             <input id="campo-valor" inputMode="decimal" maxLength={12} placeholder="250,00" value={valor}
@@ -235,11 +266,12 @@ export function NovaLocacao({ irPara }: { irPara: (rota: string) => void }) {
           </div>
         </fieldset>
 
-        <fieldset className="cartao" aria-describedby={descricao("cilindros")}>
-          <legend>Cilindros</legend>
+        <fieldset className="cartao" id="etapa-cilindro" aria-describedby={descricao("cilindros")}>
+          <legend>3. Cilindro</legend>
+          <p className="texto-suave">Os cilindros disponíveis aparecem primeiro.</p>
           {erros.cilindros && <p id="erro-cilindros" className="erro-campo">{erros.cilindros}</p>}
           <ul className="lista-opcoes" id="campo-cilindros" tabIndex={-1}>
-            {cilindros.map((c) => (
+            {cilindrosOrdenados.map((c) => (
               <li key={c.id}>
                 <label className={c.disponivel ? "opcao" : "opcao opcao-indisponivel"}>
                   <input type="checkbox" disabled={!c.disponivel} checked={selecionados.includes(c.id)}
@@ -260,7 +292,8 @@ export function NovaLocacao({ irPara }: { irPara: (rota: string) => void }) {
           </ul>
         </fieldset>
 
-        <section className="cartao tabela-rolavel" aria-live="polite">
+        <section className="cartao tabela-rolavel" id="etapa-conferir" aria-live="polite">
+          <h2>4. Conferir</h2>
           <table>
             <caption>Prévia das parcelas</caption>
             <thead>
@@ -286,7 +319,11 @@ export function NovaLocacao({ irPara }: { irPara: (rota: string) => void }) {
           </table>
         </section>
 
-        <div className="acoes">
+        <div className="acoes acoes-fixas">
+          <p className="resumo-fixo">
+            {cliente ? cliente.nome : "Nenhum cliente"} · {selecionados.length}{" "}
+            {selecionados.length === 1 ? "cilindro" : "cilindros"} · {previa.length} parcelas
+          </p>
           <button type="button" className="botao botao-secundario" onClick={() => irPara("painel")}>
             Cancelar
           </button>

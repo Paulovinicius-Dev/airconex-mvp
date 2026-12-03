@@ -236,3 +236,31 @@ th { font-weight: 700; background: var(--neutro-fundo); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- Rodada 1: filtros, etapas e barra fixa ---------- */
+
+.barra-filtros { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.barra-filtros .campo { flex: 1 1 220px; margin-bottom: 0.5rem; }
+
+.etapas { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0 0 1rem; padding: 0; }
+.etapa {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  min-height: 44px; padding: 0 0.9rem;
+  font: inherit; color: var(--texto); background: var(--superficie);
+  border: 1px solid var(--borda); border-radius: 999px; cursor: pointer;
+}
+.etapa-numero {
+  display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem;
+  border-radius: 50%; font-weight: 700; color: #fff; background: var(--texto-suave);
+}
+.etapa-ok { border-color: var(--sucesso); color: var(--sucesso); font-weight: 600; }
+.etapa-ok .etapa-numero { background: var(--sucesso); }
+
+.acoes-fixas {
+  position: sticky; bottom: 0; z-index: 5;
+  align-items: center;
+  margin: 1rem -1rem 0; padding: 0.75rem 1rem;
+  background: var(--superficie); border-top: 2px solid var(--borda);
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 0.08);
+}
+.resumo-fixo { margin: 0 auto 0 0; color: var(--texto-suave); }
