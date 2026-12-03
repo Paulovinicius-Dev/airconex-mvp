@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from app import models  # noqa: F401  (registra os modelos no metadata)
 from app.config import get_settings
 from app.db import Base, engine
-from app.routers import auth
+from app.routers import auth, cilindros, clientes
 from app.security import mascarar
 
 logger = logging.getLogger("airconex")
@@ -69,3 +69,6 @@ def health() -> dict[str, str]:
 
 
 app.include_router(auth.router)
+app.include_router(clientes.router)
+app.include_router(cilindros.router)
+app.include_router(cilindros.router_lotes)
