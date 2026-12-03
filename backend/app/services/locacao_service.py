@@ -1,4 +1,4 @@
-"""Registro de locação (RF02) com bloqueio de cilindros inadequados (RF03)."""
+"""Registro de locação (RF02), bloqueio de cilindros inadequados (RF03) e devolução (RF06)."""
 
 import uuid
 from dataclasses import dataclass
@@ -16,6 +16,8 @@ from app.models import (
     LoteGas,
     Parcela,
     StatusCilindro,
+    StatusLocacao,
+    StatusParcela,
     Usuario,
 )
 from app.services import ErroNegocio
@@ -121,4 +123,37 @@ def registrar_locacao(db: Session, dados: NovaLocacao, usuario: Usuario, hoje: d
         db.rollback()
         raise
     db.refresh(locacao)
+    return locacao
+
+
+def devolver_locacao(db: Session, locacao_id: uuid.UUID, hoje: date) -> Locacao:
+    """RF06: encerra a locação.
+
+    - status -> devolvida e data_fim = hoje;
+    - parcelas pendentes com vencimento futuro -> canceladas (as já vencidas continuam devidas);
+    - parcelas pagas não são alteradas;
+    - cilindros -> em_recarga, com data_retorno = hoje.
+    A reconfirmação de senha é feita na rota, antes de chamar este serviço.
+    """
+    try:
+        locacao = db.scalar(select(Locacao).where(Locacao.id == locacao_id).with_for_update())
+        if locacao is None:
+            raise ErroNegocio("Locação não encontrada.", status_code=404)
+        if locacao.status != StatusLocacao.ATIVA:
+            raise ErroNegocio("Só é possível devolver uma locação ativa.", status_code=409)
+
+        locacao.status = StatusLocacao.DEVOLVIDA
+        locacao.data_fim = hoje
+        # Trava as parcelas para não sobrescrever uma baixa (RF05) feita ao mesmo tempo.
+        parcelas = db.scalars(select(Parcela).where(Parcela.locacao_id == locacao.id).with_for_update())
+        for parcela in parcelas:
+            if parcela.status == StatusParcela.PENDENTE and parcela.vencimento > hoje:
+                parcela.status = StatusParcela.CANCELADA
+        for item in locacao.itens:
+            item.data_retorno = hoje
+            item.cilindro.status = StatusCilindro.EM_RECARGA
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return locacao

@@ -1,15 +1,27 @@
-"""Cálculos de parcelas: datas de vencimento (RF02)."""
+"""Parcelas: vencimentos (RF02), listagem com atraso (RF04) e baixa (RF05)."""
 
 import calendar
-from datetime import date, datetime
+import enum
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
 from app.config import get_settings
+from app.models import Cilindro, Locacao, Parcela, StatusCilindro, StatusParcela, Usuario
+from app.services import ErroNegocio
 
 
-def hoje_sp() -> date:
-    """Data de hoje no fuso de referência (America/Sao_Paulo)."""
-    return datetime.now(ZoneInfo(get_settings().timezone)).date()
+def hoje_sp(agora: datetime | None = None) -> date:
+    """Data de hoje no fuso de referência (America/Sao_Paulo).
+
+    Às 23h de Brasília já é o dia seguinte em UTC; por isso a data vem sempre do fuso local.
+    """
+    agora = agora or datetime.now(UTC)
+    return agora.astimezone(ZoneInfo(get_settings().timezone)).date()
 
 
 def dia_no_mes(ano: int, mes: int, dia: int) -> date:
@@ -47,3 +59,77 @@ def calcular_vencimentos(data_inicio: date, dia_vencimento: int, quantidade: int
 
 def competencia_de(vencimento: date) -> date:
     return vencimento.replace(day=1)
+
+
+# ---------- RF04: atraso e filtros ----------
+
+class FiltroParcela(str, enum.Enum):
+    TODAS = "todas"
+    ATRASADAS = "atrasadas"
+    A_VENCER = "a_vencer"
+    PAGAS = "pagas"
+
+
+def dias_atraso(vencimento: date, hoje: date, status: StatusParcela = StatusParcela.PENDENTE) -> int:
+    """Dias corridos de atraso de uma parcela pendente; 0 se paga, cancelada ou ainda não vencida."""
+    if status != StatusParcela.PENDENTE:
+        return 0
+    return max(0, (hoje - vencimento).days)
+
+
+def listar_parcelas(db: Session, filtro: FiltroParcela, hoje: date, limite: int = 200) -> list[Parcela]:
+    consulta = select(Parcela).options(joinedload(Parcela.locacao).joinedload(Locacao.cliente))
+    pendente = Parcela.status == StatusParcela.PENDENTE
+    if filtro == FiltroParcela.ATRASADAS:
+        consulta = consulta.where(pendente, Parcela.vencimento < hoje)
+    elif filtro == FiltroParcela.A_VENCER:
+        consulta = consulta.where(pendente, Parcela.vencimento >= hoje)
+    elif filtro == FiltroParcela.PAGAS:
+        consulta = consulta.where(Parcela.status == StatusParcela.PAGA)
+    ordem = Parcela.data_pagamento.desc() if filtro == FiltroParcela.PAGAS else Parcela.vencimento
+    return list(db.scalars(consulta.order_by(ordem, Parcela.id).limit(limite)))
+
+
+def resumo_painel(db: Session, hoje: date) -> dict:
+    pendente = Parcela.status == StatusParcela.PENDENTE
+    qtd_atrasadas, valor_atrasadas = db.execute(
+        select(func.count(), func.coalesce(func.sum(Parcela.valor), 0)).where(pendente, Parcela.vencimento < hoje)
+    ).one()
+    vencem_semana = db.scalar(
+        select(func.count()).where(pendente, Parcela.vencimento.between(hoje, hoje + timedelta(days=6)))
+    )
+    com_cliente = db.scalar(
+        select(func.count()).select_from(Cilindro).where(Cilindro.status == StatusCilindro.COM_CLIENTE)
+    )
+    return {
+        "parcelas_atrasadas": qtd_atrasadas,
+        "valor_atrasado": Decimal(valor_atrasadas),
+        "vencem_na_semana": vencem_semana,
+        "cilindros_com_clientes": com_cliente,
+    }
+
+
+# ---------- RF05: baixa ----------
+
+def dar_baixa(db: Session, parcela_id: uuid.UUID, usuario: Usuario, hoje: date,
+              data_pagamento: date | None = None) -> Parcela:
+    """Marca a parcela pendente como paga, gravando data e usuário. Paga/cancelada não recebe nova baixa."""
+    try:
+        parcela = db.scalar(select(Parcela).where(Parcela.id == parcela_id).with_for_update())
+        if parcela is None:
+            raise ErroNegocio("Parcela não encontrada.", status_code=404)
+        if parcela.status == StatusParcela.PAGA:
+            raise ErroNegocio("Esta parcela já foi paga e não pode receber nova baixa.", status_code=409)
+        if parcela.status == StatusParcela.CANCELADA:
+            raise ErroNegocio("Parcela cancelada não pode receber baixa.", status_code=409)
+        pagamento = data_pagamento or hoje
+        if pagamento > hoje:
+            raise ErroNegocio("A data de pagamento não pode ser futura.")
+        parcela.status = StatusParcela.PAGA
+        parcela.data_pagamento = pagamento
+        parcela.baixado_por = usuario.id
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return parcela

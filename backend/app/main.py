@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from app import models  # noqa: F401  (registra os modelos no metadata)
 from app.config import get_settings
 from app.db import Base, engine
-from app.routers import auth, cilindros, clientes, locacoes
+from app.routers import auth, cilindros, clientes, locacoes, parcelas
 from app.security import mascarar
 from app.services import ErroNegocio
 
@@ -79,3 +79,4 @@ app.include_router(clientes.router)
 app.include_router(cilindros.router)
 app.include_router(cilindros.router_lotes)
 app.include_router(locacoes.router)
+app.include_router(parcelas.router)

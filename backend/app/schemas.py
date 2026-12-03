@@ -226,3 +226,25 @@ class PreviaParcela(BaseModel):
     competencia: date
     vencimento: date
     valor: Decimal
+
+
+class ParcelaListaSaida(ParcelaSaida):
+    locacao_id: uuid.UUID
+    cliente_id: uuid.UUID
+    cliente_nome: str
+    dias_atraso: int
+
+
+class BaixaEntrada(BaseModel):
+    data_pagamento: date | None = None  # padrão: hoje (America/Sao_Paulo)
+
+
+class ResumoPainel(BaseModel):
+    parcelas_atrasadas: int
+    valor_atrasado: Decimal
+    vencem_na_semana: int
+    cilindros_com_clientes: int
+
+
+class DevolucaoEntrada(BaseModel):
+    senha: Senha
