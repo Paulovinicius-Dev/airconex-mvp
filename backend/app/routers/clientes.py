@@ -15,8 +15,8 @@ router = APIRouter(prefix="/clientes", tags=["clientes"])
 
 
 def _escapar_like(texto: str) -> str:
-    """Trata %, _ e \ como caracteres comuns na busca (sem curingas injetados)."""
-    return texto.replace("\\", "\\\\").replace("%", "\%").replace("_", "\_")
+    r"""Trata %, _ e \ como caracteres comuns na busca (sem curingas injetados)."""
+    return texto.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
 
 
 @router.post("", response_model=ClienteSaida, status_code=status.HTTP_201_CREATED)
