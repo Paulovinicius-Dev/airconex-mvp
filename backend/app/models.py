@@ -11,13 +11,15 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum,
+    ForeignKey,
     Numeric,
+    SmallInteger,
     String,
     UniqueConstraint,
     Uuid,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
@@ -103,3 +105,76 @@ class LoteGas(Base):
     fabricante: Mapped[str] = mapped_column(String(120))
     data_envase: Mapped[date] = mapped_column(Date)
     data_validade: Mapped[date] = mapped_column(Date)
+
+
+class StatusLocacao(str, enum.Enum):
+    ATIVA = "ativa"
+    DEVOLVIDA = "devolvida"
+    CANCELADA = "cancelada"
+
+
+class Locacao(Base):
+    __tablename__ = "locacao"
+    __table_args__ = (
+        CheckConstraint("valor_mensal > 0", name="ck_locacao_valor_positivo"),
+        CheckConstraint("dia_vencimento BETWEEN 1 AND 31", name="ck_locacao_dia_vencimento"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    cliente_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cliente.id"), index=True)
+    valor_mensal: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    dia_vencimento: Mapped[int] = mapped_column(SmallInteger)
+    data_inicio: Mapped[date] = mapped_column(Date)
+    data_fim: Mapped[date | None] = mapped_column(Date)  # preenchida na devolução
+    status: Mapped[StatusLocacao] = mapped_column(
+        _enum(StatusLocacao, "status_locacao"), default=StatusLocacao.ATIVA
+    )
+    criado_por: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuario.id"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    cliente: Mapped[Cliente] = relationship()
+    itens: Mapped[list["LocacaoCilindro"]] = relationship(back_populates="locacao", cascade="all, delete-orphan")
+    parcelas: Mapped[list["Parcela"]] = relationship(
+        back_populates="locacao", cascade="all, delete-orphan", order_by="Parcela.vencimento"
+    )
+
+
+class LocacaoCilindro(Base):
+    __tablename__ = "locacao_cilindro"
+
+    locacao_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locacao.id"), primary_key=True)
+    cilindro_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cilindro.id"), primary_key=True)
+    lote_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lote_gas.id"))
+    data_saida: Mapped[date] = mapped_column(Date)
+    data_retorno: Mapped[date | None] = mapped_column(Date)
+
+    locacao: Mapped[Locacao] = relationship(back_populates="itens")
+    cilindro: Mapped[Cilindro] = relationship()
+    lote: Mapped[LoteGas] = relationship()
+
+
+class StatusParcela(str, enum.Enum):
+    PENDENTE = "pendente"
+    PAGA = "paga"
+    CANCELADA = "cancelada"
+
+
+class Parcela(Base):
+    __tablename__ = "parcela"
+    __table_args__ = (
+        UniqueConstraint("locacao_id", "competencia", name="uq_parcela_locacao_competencia"),
+        CheckConstraint("valor > 0", name="ck_parcela_valor_positivo"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    locacao_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locacao.id"), index=True)
+    competencia: Mapped[date] = mapped_column(Date)  # 1º dia do mês de referência
+    vencimento: Mapped[date] = mapped_column(Date, index=True)
+    valor: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    status: Mapped[StatusParcela] = mapped_column(
+        _enum(StatusParcela, "status_parcela"), default=StatusParcela.PENDENTE
+    )
+    data_pagamento: Mapped[date | None] = mapped_column(Date)
+    baixado_por: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario.id"))
+
+    locacao: Mapped[Locacao] = relationship(back_populates="parcelas")
