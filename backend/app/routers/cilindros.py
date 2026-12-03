@@ -7,6 +7,8 @@ from sqlalchemy.exc import IntegrityError
 from app.models import Cilindro, LoteGas
 from app.schemas import CilindroEntrada, CilindroSaida, LoteEntrada, LoteSaida
 from app.security import DB, AdminAtual, UsuarioAtual
+from app.services.locacao_service import motivo_bloqueio_cilindro
+from app.services.parcela_service import hoje_sp
 
 router = APIRouter(prefix="/cilindros", tags=["cilindros"])
 router_lotes = APIRouter(prefix="/lotes", tags=["lotes de gás"])
@@ -26,8 +28,14 @@ def criar_cilindro(dados: CilindroEntrada, _admin: AdminAtual, db: DB) -> Cilind
 
 
 @router.get("", response_model=list[CilindroSaida])
-def listar_cilindros(_usuario: UsuarioAtual, db: DB) -> list[Cilindro]:
-    return list(db.scalars(select(Cilindro).order_by(Cilindro.numero_serie)))
+def listar_cilindros(_usuario: UsuarioAtual, db: DB) -> list[CilindroSaida]:
+    hoje = hoje_sp()
+    saida = []
+    for cilindro in db.scalars(select(Cilindro).order_by(Cilindro.numero_serie)):
+        motivo = motivo_bloqueio_cilindro(cilindro, hoje)
+        item = CilindroSaida.model_validate(cilindro)
+        saida.append(item.model_copy(update={"disponivel": motivo is None, "motivo_indisponivel": motivo}))
+    return saida
 
 
 @router_lotes.post("", response_model=LoteSaida, status_code=status.HTTP_201_CREATED)
