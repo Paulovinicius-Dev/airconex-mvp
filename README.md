@@ -1,6 +1,7 @@
 # AirConeX MVP
 
 [![CI](https://github.com/Paulovinicius-Dev/airconex-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/Paulovinicius-Dev/airconex-mvp/actions/workflows/ci.yml)
+[![Uptime](https://github.com/Paulovinicius-Dev/airconex-mvp/actions/workflows/uptime.yml/badge.svg)](https://github.com/Paulovinicius-Dev/airconex-mvp/actions/workflows/uptime.yml)
 
 MVP acadêmico de gestão de locação de cilindros de oxigênio medicinal,
 desenvolvido para a disciplina **Projeto de Software** (UDF).
@@ -67,6 +68,23 @@ e ao dar rastreabilidade sobre o equipamento de cada paciente.
                  │ PostgreSQL 16│
                  └──────────────┘
 ```
+
+## Produção
+
+| | URL |
+| --- | --- |
+| Front-end (Vercel) | https://airconex-mvp.vercel.app |
+| API (Railway) | https://api-production-8f9ad1c9.up.railway.app ([/docs](https://api-production-8f9ad1c9.up.railway.app/docs)) |
+
+- **Banco:** PostgreSQL gerenciado no Railway, com esquema e dados fictícios criados pelo `seed.py`
+  no pré-deploy (`railway.json`).
+- **Configuração:** variáveis no painel do Railway (`DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `SEED_*`)
+  e da Vercel (`VITE_API_URL`). Nenhum segredo no repositório.
+- **CORS:** a API aceita somente a origem `https://airconex-mvp.vercel.app`.
+- **Usuário demo de produção:** `admin@exemplo.com`, com senha **diferente** da local, definida no
+  painel do Railway e não publicada.
+- **Monitoramento:** o workflow [Uptime](.github/workflows/uptime.yml) faz GET no `/health` da API e
+  na página inicial a cada 15 minutos; se algum não responder 200, o job falha e o GitHub avisa por e-mail.
 
 ## Como rodar localmente
 
