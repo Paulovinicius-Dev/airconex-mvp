@@ -7,7 +7,7 @@ import { Painel } from "./pages/Painel";
 
 const TITULOS: Record<string, string> = {
   painel: "Painel",
-  "nova-locacao": "Nova locação",
+  "nova-locacao": "Novo contrato (locação)",
   contas: "Contas a Receber",
 };
 
