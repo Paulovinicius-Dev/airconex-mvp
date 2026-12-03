@@ -76,8 +76,8 @@ e ao dar rastreabilidade sobre o equipamento de cada paciente.
 | Front-end (Vercel) | https://airconex-mvp.vercel.app |
 | API (Railway) | https://api-production-8f9ad1c9.up.railway.app ([/docs](https://api-production-8f9ad1c9.up.railway.app/docs)) |
 
-- **Banco:** PostgreSQL gerenciado no Railway, com esquema e dados fictícios criados pelo `seed.py`
-  no pré-deploy (`railway.json`).
+- **Banco:** PostgreSQL gerenciado no Railway, com esquema e dados fictícios criados pelo `seed.py`,
+  que roda a cada inicialização do container, antes da API (`backend/Dockerfile`).
 - **Configuração:** variáveis no painel do Railway (`DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `SEED_*`)
   e da Vercel (`VITE_API_URL`). Nenhum segredo no repositório.
 - **CORS:** a API aceita somente a origem `https://airconex-mvp.vercel.app`.

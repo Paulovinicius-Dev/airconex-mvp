@@ -78,3 +78,13 @@ def test_seed_altera_somente_os_usuarios_de_seed_admin_e_seed_operador(db, criar
     restantes = db.scalar(select(func.count()).select_from(TentativaLogin)
                           .where(TentativaLogin.email == "outra.pessoa@exemplo.com"))
     assert restantes == 5
+
+
+def test_diagnostico_do_seed_nao_imprime_senha_nem_hash(db, capsys):
+    usuario = seed.garantir_usuario(db, "Ana", "diag@exemplo.com", "SegredoDiag@9", Perfil.ADMIN)
+    seed.garantir_usuario(db, "Ana", "diag@exemplo.com", "OutroSegredo@8", Perfil.ADMIN)
+    saida = capsys.readouterr().out
+    assert "existia=não" in saida and "usuário criado" in saida
+    assert "senha do ambiente conferia=não" in saida and "sincronizada" in saida
+    for proibido in ("SegredoDiag@9", "OutroSegredo@8", usuario.senha_hash):
+        assert proibido not in saida

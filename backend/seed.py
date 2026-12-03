@@ -53,18 +53,29 @@ def garantir_usuario(db: Session, nome: str, email: str, senha: str, perfil: Per
     """
     email = email.lower()
     usuario = db.scalar(select(Usuario).where(Usuario.email == email))
+    existia = usuario is not None
+    conferia = existia and verificar_senha(senha, usuario.senha_hash)
     if usuario is None:
         usuario = Usuario(nome=nome, email=email, senha_hash=hash_senha(senha), perfil=perfil)
         db.add(usuario)
         db.flush()
-        print(f"Usuário criado: {email} ({perfil.value})")
-    elif not verificar_senha(senha, usuario.senha_hash):
+        acao = "usuário criado"
+    elif not conferia:
         usuario.senha_hash = hash_senha(senha)
         usuario.ativo = True
         db.execute(delete(TentativaLogin).where(TentativaLogin.email == email))
         db.flush()
-        print(f"Senha do usuário demo sincronizada com o ambiente e bloqueio liberado: {email}")
+        acao = "senha sincronizada com o ambiente e bloqueio liberado"
+    else:
+        acao = "nada a alterar"
+    # Diagnóstico apenas com sim/não: nunca imprime a senha nem o hash.
+    print(f"[seed] {email}: existia={_sn(existia)}, senha do ambiente conferia={_sn(conferia)}, "
+          f"ativo={_sn(usuario.ativo)}, tamanho da senha do ambiente={len(senha)} -> {acao}")
     return usuario
+
+
+def _sn(valor: bool) -> str:
+    return "sim" if valor else "não"
 
 
 def _primeiro_dia_do_mes_anterior(hoje: date) -> date:
