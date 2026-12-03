@@ -11,6 +11,7 @@ from app.schemas import BaixaEntrada, ParcelaListaSaida, ParcelaSaida, ResumoPai
 from app.security import DB, UsuarioAtual
 from app.services.parcela_service import (
     FiltroParcela,
+    OrdemParcela,
     dar_baixa,
     dias_atraso,
     hoje_sp,
@@ -42,9 +43,11 @@ def listar(
     db: DB,
     filtro: FiltroParcela = FiltroParcela.TODAS,
     limite: Annotated[int, Query(ge=1, le=500)] = 200,
+    busca: Annotated[str | None, Query(max_length=100, description="Parte do nome do cliente")] = None,
+    ordem: OrdemParcela = OrdemParcela.VENCIMENTO,
 ) -> list[ParcelaListaSaida]:
     hoje = hoje_sp()
-    return [_para_lista(p, hoje) for p in listar_parcelas(db, filtro, hoje, limite)]
+    return [_para_lista(p, hoje) for p in listar_parcelas(db, filtro, hoje, limite, busca, ordem)]
 
 
 @router.get("/resumo", response_model=ResumoPainel)

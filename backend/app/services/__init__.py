@@ -8,3 +8,8 @@ class ErroNegocio(Exception):
         super().__init__(mensagem)
         self.mensagem = mensagem
         self.status_code = status_code
+
+
+def escapar_like(texto: str) -> str:
+    r"""Trata %, _ e \ como caracteres comuns em buscas LIKE (sem curingas injetados)."""
+    return texto.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
