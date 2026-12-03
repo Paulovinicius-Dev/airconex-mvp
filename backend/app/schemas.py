@@ -1,15 +1,66 @@
 """Schemas Pydantic v2: validação de entrada (com tamanhos máximos) e formato de saída."""
 
+import re
 import uuid
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
-from app.models import Perfil
+from app.models import Perfil, StatusCilindro
 
 Nome = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 Senha = Annotated[str, Field(min_length=1, max_length=72)]
 SenhaNova = Annotated[str, Field(min_length=8, max_length=72)]
+
+
+# ---------- validadores puros (testados em tests/unit) ----------
+
+def somente_digitos(valor: str) -> str:
+    return re.sub(r"\D", "", valor)
+
+
+def cpf_valido(cpf: str) -> bool:
+    """Valida os dois dígitos verificadores do CPF (aceita com ou sem máscara)."""
+    numeros = somente_digitos(cpf)
+    if len(numeros) != 11 or numeros == numeros[0] * 11:
+        return False
+    for tamanho in (9, 10):
+        soma = sum(int(numeros[i]) * (tamanho + 1 - i) for i in range(tamanho))
+        digito = (soma * 10) % 11 % 10
+        if digito != int(numeros[tamanho]):
+            return False
+    return True
+
+
+def _normalizar_cpf(valor: str) -> str:
+    if not cpf_valido(valor):
+        raise ValueError("CPF inválido")
+    return somente_digitos(valor)
+
+
+_RE_E164 = re.compile(r"^\+[1-9]\d{7,14}$")
+
+
+def _validar_telefone(valor: str) -> str:
+    valor = re.sub(r"[\s()-]", "", valor)
+    if not _RE_E164.match(valor):
+        raise ValueError("Telefone deve estar no formato internacional E.164, ex.: +5561999990000")
+    return valor
+
+
+CPF = Annotated[str, StringConstraints(max_length=14), AfterValidator(_normalizar_cpf)]
+Telefone = Annotated[str, StringConstraints(max_length=20), AfterValidator(_validar_telefone)]
+Texto40 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
 
 class Saida(BaseModel):
@@ -48,3 +99,67 @@ class UsuarioEntrada(BaseModel):
 class TrocaSenhaEntrada(BaseModel):
     senha_atual: Senha
     nova_senha: SenhaNova
+
+
+# ---------- clientes ----------
+
+class ClienteEntrada(BaseModel):
+    nome: Nome
+    cpf: CPF
+    telefone: Telefone
+    endereco_entrega: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=300)]
+
+
+class ClienteSaida(Saida):
+    id: uuid.UUID
+    nome: str
+    cpf: str
+    telefone: str
+    endereco_entrega: str
+    ativo: bool
+    criado_em: datetime
+
+
+# ---------- cilindros e lotes ----------
+
+class CilindroEntrada(BaseModel):
+    numero_serie: Texto40
+    capacidade_m3: Annotated[Decimal, Field(gt=0, max_digits=6, decimal_places=2)]
+    data_teste_hidrostatico: date
+    validade_teste: date
+
+    @model_validator(mode="after")
+    def _validade_depois_do_teste(self):
+        if self.validade_teste <= self.data_teste_hidrostatico:
+            raise ValueError("A validade do teste deve ser posterior à data do teste hidrostático")
+        return self
+
+
+class CilindroSaida(Saida):
+    id: uuid.UUID
+    numero_serie: str
+    capacidade_m3: Decimal
+    data_teste_hidrostatico: date
+    validade_teste: date
+    status: StatusCilindro
+
+
+class LoteEntrada(BaseModel):
+    numero_lote: Texto40
+    fabricante: Nome
+    data_envase: date
+    data_validade: date
+
+    @model_validator(mode="after")
+    def _validade_depois_do_envase(self):
+        if self.data_validade <= self.data_envase:
+            raise ValueError("A data de validade do lote deve ser posterior à data de envase")
+        return self
+
+
+class LoteSaida(Saida):
+    id: uuid.UUID
+    numero_lote: str
+    fabricante: str
+    data_envase: date
+    data_validade: date
