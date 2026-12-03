@@ -1,0 +1,32 @@
+name: Uptime
+
+# Verifica a cada 15 minutos se a API e o front-end de produção respondem 200.
+# Se falhar, o job fica vermelho e o GitHub envia e-mail de falha do workflow agendado.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    name: API e front-end respondem 200
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      API_URL: https://api-production-8f9ad1c9.up.railway.app
+      FRONT_URL: https://airconex-mvp.vercel.app
+    steps:
+      - name: API /health
+        run: |
+          codigo=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 "$API_URL/health" || true)
+          echo "API /health -> $codigo"
+          test "$codigo" = "200"
+
+      - name: Front-end (página inicial)
+        run: |
+          codigo=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 "$FRONT_URL/" || true)
+          echo "Front-end -> $codigo"
+          test "$codigo" = "200"
